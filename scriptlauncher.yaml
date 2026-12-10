@@ -217,7 +217,7 @@ invoicefixing:
         contracts:
           description: Números de contractes de 7 digits separats per comes (e.g. 0731234, 1230923)
         curve_types:
-          description: Tipus de corbes separat per comes (tg_cchval, tg_cchfact, tg_f1, P1, P2, tg_cchautoconsum, tg_gennetabeta)
+          description: Tipus de corbes separat per comes (tg_cchval, tg_cchfact, tg_f1, P1, P2, tg_cchautocons, tg_gennetabeta)
         from_date:
           description: Introdueix la data d'inici del període que cal decarregar
           type: date
