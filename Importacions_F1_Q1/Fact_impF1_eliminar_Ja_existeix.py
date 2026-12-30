@@ -24,6 +24,8 @@ def parse_options():
                       help='Elimina els F1 trobats (requereix --confirm ELIMINAR)')
     parser.add_option('--confirm', dest='confirm',
                       help='Confirmacio exacta requerida: ELIMINAR')
+    parser.add_option('--doit', default='',
+                      help="Escriu 'si' per eliminar; buit o 'no' fa una simulacio")
     parser.add_option('--limit', type='int', default=25,
                       help='Nombre maxim de candidats F1 a validar (per defecte: 25)')
     parser.add_option('--error-code', dest='error_code', default='all',
@@ -114,6 +116,13 @@ def main():
         warn("S'ha rebutjat l'eliminacio: --confirm requereix --apply")
         return 1
 
+    if options.doit not in ('', 'no', 'si'):
+        warn("S'ha rebutjat --doit: escriu 'si' per eliminar o 'no' per simular")
+        return 1
+
+    if options.doit == 'si':
+        options.apply = True
+
     if options.limit < 1:
         warn("S'ha rebutjat el limit: cal que sigui com a minim 1")
         return 1
@@ -183,29 +192,35 @@ def main():
         step("Dry-run: no s'ha eliminat cap F1 ({} aprovat(s))", len(approved_ids))
         return 0
 
-    deleted = 0
+    deleted_ids = []
+    skipped_ids = []
+    failed_ids = []
     for approved_id in approved_ids:
         try:
             f1 = f1_obj.browse(approved_id)
             if f1.state != 'erroni':
                 warn("F1 {}: ja no es troba en estat erroni; s'omet", approved_id)
+                skipped_ids.append(approved_id)
                 continue
 
             codes = error_codes(f1)
             if len(codes) != 1:
                 warn("F1 {}: te {} codis d'error ({}); cal exactament un; s'omet",
                      approved_id, len(codes), ', '.join(codes) or 'cap')
+                skipped_ids.append(approved_id)
                 continue
 
             error_code = codes[0]
             if error_code not in SUPPORTED_ERROR_CODES:
                 warn("F1 {}: codi d'error {} no suportat; cal 1006 o 2001; s'omet",
                      approved_id, error_code)
+                skipped_ids.append(approved_id)
                 continue
 
             if error_code not in selected_error_codes:
                 warn("F1 {}: codi d'error {} fora del filtre seleccionat {}; s'omet",
                      approved_id, error_code, selected_filter)
+                skipped_ids.append(approved_id)
                 continue
 
             if error_code == '1006':
@@ -215,15 +230,30 @@ def main():
             if not still_valid:
                 warn("F1 {}: la validacio abans d'eliminar-lo ja no passa; s'omet",
                      approved_id)
+                skipped_ids.append(approved_id)
                 continue
 
-            f1_obj.unlink([approved_id])
-            deleted += 1
-            success('F1 {}: eliminat', approved_id)
+            result = f1_obj.unlink([approved_id])
+            if result is not True:
+                warn("F1 {}: unlink ha retornat {!r}. "
+                     "Pot haver-hi canvis parcials; cal revisar-lo", approved_id, result)
+                failed_ids.append(approved_id)
+            else:
+                deleted_ids.append(approved_id)
+                success('F1 {}: eliminat', approved_id)
         except Exception, error:
-            warn('F1 {}: error eliminant-lo: {}', approved_id, error)
+            warn("F1 {}: error durant l'eliminacio: {}. "
+                 "Cal revisar el resultat abans de tornar-ho a provar", approved_id, error)
+            failed_ids.append(approved_id)
 
-    success("S'han eliminat {} F1 de {} aprovats", deleted, len(approved_ids))
+    step('F1 eliminats: {}', deleted_ids)
+    step('F1 descartats abans de la revalidacio: {}',
+         [candidate_id for candidate_id in candidate_ids if candidate_id not in approved_ids])
+    step('F1 descartats a la revalidacio: {}', skipped_ids)
+    step("F1 amb resultat d'eliminacio no confirmat: {}", failed_ids)
+    if failed_ids:
+        return 1
+    success("S'han eliminat {} F1 de {} aprovats", len(deleted_ids), len(approved_ids))
     return 0
 
 
